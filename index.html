@@ -1659,14 +1659,15 @@ function vCarrinhos(){
   if(!CARR.lista) return `<div class="empty"><b>Buscando carrinhos na Nuvemshop…</b>Isso leva alguns segundos.</div>`;
   const todos = carrNoRecorte().map(c => ({...c, comprou: compraDepois(c)}));
   const abertos = todos.filter(c => !c.comprou), recup = todos.filter(c => c.comprou);
-  const lista = CARRQ === "recup" ? recup : CARRQ === "todos" ? todos : abertos;
+  const temEsg = c => c.produtos.some(p => p.esgotado), esg = todos.filter(temEsg);
+  const lista = CARRQ === "recup" ? recup : CARRQ === "todos" ? todos : CARRQ === "esg" ? esg : abertos;
   const soma = l => l.reduce((a,c) => a + c.total, 0);
   const quando = iso => { if(!iso) return ""; const d = new Date(iso); return isNaN(d) ? "" : d.toLocaleDateString("pt-BR",{day:"2-digit",month:"2-digit"}) + " " + d.toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"}); };
   const card = c => { const tel = telZap(c.telefone), primeiro = (c.nome||"").trim().split(/\s+/)[0] || "";
     const msg = msgCarrinho(c, primeiro), env = carrEnviados()[c.id];
     return `<div class="panel carr">
       <div class="carrtop"><div><b>${esc(c.nome || "Sem nome")}</b><div class="sub">${quando(c.criadoEm)}${c.cidade || c.estado ? " · " + esc([c.cidade, c.estado].filter(Boolean).join(" – ")) : ""}</div></div><div style="text-align:right"><b class="num">${brl(c.total)}</b>${c.comprou ? `<div><span class="pill good">Comprou depois · #${esc(c.comprou.f.pedido || "")}</span></div>` : ""}</div></div>
-      <div class="carrprods">${c.produtos.map(p => `<div class="itemfoto">${/^https?:\/\//.test(p.imagem||"") ? fotoTag(p.imagem.replace(/^http:/, "https:"), "foto") : `<span class="foto vazia"></span>`}<div>${esc(p.nome)}<div class="sub">${p.qtd}× ${brl(p.preco)}</div></div></div>`).join("")}</div>
+      <div class="carrprods">${c.produtos.map(p => `<div class="itemfoto">${/^https?:\/\//.test(p.imagem||"") ? fotoTag(p.imagem.replace(/^http:/, "https:"), "foto") : `<span class="foto vazia"></span>`}<div>${esc(p.nome)}${p.esgotado ? ` <span class="pill bad">Esgotado</span>` : p.estoque > 0 && p.estoque <= 2 ? ` <span class="pill warn">Últimas ${p.estoque}</span>` : ""}${p.foraDoSite ? ` <span class="pill">fora do site</span>` : ""}<div class="sub">${p.qtd}× ${brl(p.preco)}</div></div></div>`).join("")}</div>
       ${c.cupom ? `<div class="sub">Cupom: <b>${esc(c.cupom)}</b></div>` : ""}
       <div class="zaprow" style="margin-top:4px">
         ${tel ? `<a class="btn zapb${env ? "" : " pri"}" data-carrzap="${esc(c.id)}" href="https://wa.me/${tel}?text=${encodeURIComponent(msg)}" target="_blank" rel="noopener">${ZAP_ICO}${env ? "Chamar de novo" : "Chamar no WhatsApp"}</a>` : `<span class="sub">Sem telefone</span>`}
@@ -1674,13 +1675,14 @@ function vCarrinhos(){
         ${c.email ? `<a class="btn" href="mailto:${esc(c.email)}?subject=${encodeURIComponent("Seu carrinho na Seille")}&body=${encodeURIComponent(msg)}">E-mail</a>` : ""}
         ${c.link ? `<button class="btn" data-carrlink="${esc(c.link)}">Copiar link do carrinho</button>` : ""}
       </div></div>`; };
-  const seg2 = [["abertos","Sem compra", abertos.length],["recup","Compraram", recup.length],["todos","Todos", todos.length]].map(([k,l,n]) => `<button class="${CARRQ===k?"on":""}" data-carrq="${k}">${l} <small>${n}</small></button>`).join("");
+  const seg2 = [["abertos","Sem compra", abertos.length],["recup","Compraram", recup.length],["todos","Todos", todos.length], ...(esg.length ? [["esg","Com esgotado", esg.length]] : [])].map(([k,l,n]) => `<button class="${CARRQ===k?"on":""}" data-carrq="${k}">${l} <small>${n}</small></button>`).join("");
   return `<div class="kpis" style="grid-template-columns:repeat(3,minmax(0,1fr))">
       <div class="kpi"><span class="l">Abandonados</span><span class="v num">${todos.length}</span><span class="s">${brl(soma(todos))} em peças</span></div>
       <div class="kpi"><span class="l">Ainda não compraram</span><span class="v num">${abertos.length}</span><span class="s">${brl(soma(abertos))} para recuperar</span></div>
       <div class="kpi"><span class="l">Compraram depois</span><span class="v num">${recup.length}</span><span class="s">${todos.length ? pct(recup.length/todos.length, 0) : "—"} dos carrinhos</span></div>
     </div>
     <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap"><div class="seg" role="group">${seg2}</div><div style="display:flex;gap:8px;flex-wrap:wrap">${LIMITADO() ? "" : `<button class="btn" data-carrmsg>Editar mensagem</button>`}<button class="btn" data-carrrec${CARR.carregando ? " disabled" : ""}>${CARR.carregando ? "Atualizando…" : "Atualizar"}</button></div></div>
+    ${esg.length ? `<div class="banner warn"><b>${esg.length} ${esg.length===1?"carrinho tem":"carrinhos têm"} peça esgotada:</b> ${esc([...new Set(esg.flatMap(c => c.produtos.filter(p => p.esgotado).map(p => p.nome)))].join(", "))}. <button class="lnk" data-carrq="esg">Ver esses carrinhos</button></div>` : ""}
     <p class="sub" style="margin:0">Carrinhos de <b>${esc(rotuloRecorte())}</b> (siga o mês ou período escolhido em cima). A Nuvemshop guarda os carrinhos dos últimos dias${CARR.lista.length ? `; o mais antigo disponível é de ${dBR(CARR.lista.map(diaCarr).filter(Boolean).sort()[0])}` : ""}. "Compraram depois" = a mesma cliente fez um pedido depois do carrinho. Atualizado às ${new Date(CARR.em).toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"})}.</p>
     ${lista.length ? lista.map(card).join("") : `<div class="empty"><b>Nenhum carrinho aqui</b>${!todos.length ? `Nenhum carrinho abandonado em ${esc(rotuloRecorte())}.` : CARRQ === "abertos" ? "Todo mundo que deixou o carrinho acabou comprando 🎉" : ""}</div>`}`;
 }

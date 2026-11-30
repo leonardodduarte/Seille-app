@@ -651,8 +651,27 @@ Deno.serve(async (req) => {
       produtos: (c.products ?? []).map((p: any) => ({
         nome: typeof p.name === "object" ? (p.name?.pt ?? Object.values(p.name ?? {})[0] ?? "") : (p.name ?? ""),
         qtd: n(p.quantity) || 1, preco: n(p.price), imagem: p.image?.src ?? (typeof p.image === "string" ? p.image : ""),
+        produtoId: p.product_id ? String(p.product_id) : "", varianteId: p.variant_id ? String(p.variant_id) : "",
       })),
     }));
+    // estoque atual de cada peça dos carrinhos (esgotada = estoque controlado e zerado)
+    const ids = [...new Set(lista.flatMap((c) => c.produtos.map((p: any) => p.produtoId)).filter(Boolean))].slice(0, 150);
+    const estoque: Record<string, { stock: number | null; publicado: boolean }> = {};
+    for (let i = 0; i < ids.length; i += 8) {
+      await Promise.all(ids.slice(i, i + 8).map(async (id) => {
+        try {
+          const r = await ns(d, `/products/${id}`);
+          if (r.status === 404) { estoque["p" + id] = { stock: 0, publicado: false }; return; } // produto apagado da loja
+          if (!r.ok) return;
+          const pr = await r.json();
+          for (const v of pr.variants ?? []) estoque[String(v.id)] = { stock: v.stock === null || v.stock === undefined ? null : n(v.stock), publicado: pr.published !== false };
+        } catch { /* sem estoque: segue sem marcar */ }
+      }));
+    }
+    for (const c of lista) for (const p of c.produtos as any[]) {
+      const e = estoque[p.varianteId] ?? estoque["p" + p.produtoId];
+      if (e) { p.estoque = e.stock; p.esgotado = e.stock !== null && e.stock <= 0; if (!e.publicado) p.foraDoSite = true; }
+    }
     return json({ lista, buscadoEm: new Date().toISOString() });
   }
   if (b.acao === "desconectar") {
