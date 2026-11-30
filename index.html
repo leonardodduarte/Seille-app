@@ -1622,7 +1622,7 @@ async function carregaCarrinhos(silencioso){
 const soDig = t => String(t||"").replace(/\D/g, "");
 function telZap(t){ let d = soDig(t); if(!d) return ""; if(d.startsWith("00")) d = d.slice(2); if(d.length <= 11) d = "55" + d; return d; }
 // mensagem para recuperar o carrinho (editável; {nome}, {pecas} e {link} são trocados)
-const MSG_CARR_PADRAO = "Oi, {nome}! Aqui é da Seille! 🤍\n\nPreparamos uma condição especial para você finalizar sua escolha! ✨\n\n🎁 Cupom: VOLTAHOJE\n5% OFF na sua compra.\n\nMas atenção: o cupom é válido somente até hoje!\n\nE tem mais: pagando via PIX, você ganha mais 5% de desconto ou, se preferir, pode parcelar sua compra em até 6x sem juros.\n\nSeu carrinho continua salvo aqui: {link}\n\nSe precisar de ajuda com tamanhos, medidas ou qualquer detalhe das peças, estamos por aqui!\n\nSerá um prazer ter você com a gente! 🤍\n\nCom carinho,\nEquipe Seille";
+const MSG_CARR_PADRAO = "Oi, {nome}! Aqui é da Seille! 🤍\n\nPreparamos uma condição especial para você finalizar sua escolha! ✨\n\n🎁 Cupom: VOLTAHOJE\n5% OFF na sua compra.\n\nMas atenção: o cupom é válido somente até hoje!\n\nE tem mais: pagando via PIX, você ganha mais 5% de desconto ou, se preferir, pode parcelar sua compra em até 6x sem juros.\n\nSeu carrinho continua salvo aqui: {link}\n\nSe precisar de ajuda com tamanhos, medidas ou qualquer detalhe das peças, estamos por aqui!\n\nSerá um prazer ter você com a gente! 💖\n\nCom carinho,\nEquipe Seille";
 function msgCarrinho(c, primeiro){
   const pecas = c.produtos.map(p => String(p.nome).replace(/\s*\([^)]*\)\s*$/, "")).filter(Boolean);
   const txtPecas = pecas.length === 1 ? `a peça ${pecas[0]}` : pecas.length ? `as peças ${pecas.slice(0,-1).join(", ")} e ${pecas[pecas.length-1]}` : "algumas peças";
