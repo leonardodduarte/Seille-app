@@ -396,6 +396,7 @@ button.prev{border:1px solid var(--line);padding:0;cursor:zoom-in;position:relat
 <div class="sheet" id="sheet" hidden><div class="in"><div class="grab"></div>
   <a href="#pecas">Peças e ficha técnica</a>
   <a href="#ajustes">Ajustes</a>
+  <a href="#pedidos" data-carrir>Carrinhos abandonados</a>
   <a href="#" data-sair hidden>Sair da conta</a>
 </div></div>
 
@@ -878,6 +879,13 @@ function periodBar(){
 }
 // Visão rápida, como no app da Nuvemshop: pedidos por embalar / por enviar e as vendas de hoje, ontem e da semana
 let RAPIDO = "hoje";
+// atalho do Painel para os carrinhos abandonados de hoje
+function cardCarrinhos(){
+  if(!CARR.lista && !CARR.carregando && !CARR.erro) setTimeout(() => carregaCarrinhos(true), 0);
+  if(!CARR.lista) return "";
+  const t = today(), hoje = CARR.lista.filter(c => diaCarr(c) === t), sem = hoje.filter(c => !compraDepois(c));
+  return `<button class="alerta leve" data-carrir><b>🛒 ${hoje.length ? `${hoje.length} ${hoje.length===1?"carrinho abandonado":"carrinhos abandonados"} hoje` : "Nenhum carrinho abandonado hoje"}</b><span>${sem.length ? `${sem.length} sem compra · ${brl(sem.reduce((a,c)=>a+c.total,0))} ›` : "Ver carrinhos ›"}</span></button>`;
+}
 function resumoRapido(){
   const pedidos = st => new Set(S.vendas.filter(v => st.includes(v.status || "Recebido")).map(chavePed)).size;
   const emb = pedidos(PED_GRUPO.emb), env = pedidos(PED_GRUPO.env);
@@ -904,6 +912,7 @@ function resumoRapido(){
   return `<div class="rapido">
     ${vencidas.length || semana.length ? `<button class="alerta${vencidas.length ? "" : " leve"}" data-ir="contas"><b>${vencidas.length ? `${vencidas.length} ${vencidas.length===1?"conta vencida":"contas vencidas"} (${brl(vencidas.reduce((a,x)=>a+x.valor,0))})` : ""}${vencidas.length && semana.length ? " · " : ""}${semana.length ? `${semana.length} ${semana.length===1?"vence":"vencem"} em 7 dias (${brl(semana.reduce((a,x)=>a+x.valor,0))})` : ""}</b><span>Contas a pagar ›</span></button>` : ""}
     <div class="rcards">${card(emb, "Por embalar", "emb")}${card(env, "Por enviar", "env")}</div>
+    ${cardCarrinhos()}
     ${conferindo ? `<p class="sub" style="margin:0"><span class="spin"></span>Conferindo os status com a Nuvemshop… pode levar alguns minutos.</p>` : `<p class="sub" style="margin:0">Os status seguem a Nuvemshop. <button class="lnk" data-conferir>Conferir agora</button></p>`}
     <div class="seg">${abas}</div>
     <div class="rnums">
@@ -1604,14 +1613,37 @@ async function enviarZap(){
 }
 // ---------- carrinhos abandonados (lidos na hora da Nuvemshop) ----------
 let CARR = {lista: null, carregando: false, erro: "", em: ""}, CARRQ = "abertos";
-async function carregaCarrinhos(){
-  if(CARR.carregando) return; CARR.carregando = true; CARR.erro = ""; render();
+async function carregaCarrinhos(silencioso){
+  if(CARR.carregando) return; CARR.carregando = true; CARR.erro = ""; if(!silencioso) render();
   try{ const r = await window.seilleFuncao("nuvemshop", "carrinhos"); CARR.lista = (r.lista || []).sort((a,b) => String(b.criadoEm).localeCompare(String(a.criadoEm))); CARR.em = r.buscadoEm || new Date().toISOString(); }
   catch(e){ console.error(e); const st = e?.nsStatus; CARR.erro = st === 401 || st === 403 ? "A Nuvemshop não liberou os carrinhos abandonados para o app. Em Ajustes → Nuvemshop, desconecte e conecte de novo para autorizar." : "Não foi possível buscar os carrinhos agora. Tente de novo em instantes."; }
   CARR.carregando = false; render();
 }
 const soDig = t => String(t||"").replace(/\D/g, "");
 function telZap(t){ let d = soDig(t); if(!d) return ""; if(d.startsWith("00")) d = d.slice(2); if(d.length <= 11) d = "55" + d; return d; }
+// mensagem para recuperar o carrinho (editável; {nome}, {pecas} e {link} são trocados)
+const MSG_CARR_PADRAO = "Oi {nome}! Tudo bem? Aqui é da Seille 🤍 Vi que você separou {pecas} no nosso site e não finalizou a compra. Posso te ajudar com alguma dúvida?\n\nSeu carrinho continua salvo aqui: {link}";
+function msgCarrinho(c, primeiro){
+  const pecas = c.produtos.map(p => String(p.nome).replace(/\s*\([^)]*\)\s*$/, "")).filter(Boolean);
+  const txtPecas = pecas.length === 1 ? `a peça ${pecas[0]}` : pecas.length ? `as peças ${pecas.slice(0,-1).join(", ")} e ${pecas[pecas.length-1]}` : "algumas peças";
+  let m = String(S.config.msgCarrinho || MSG_CARR_PADRAO).replace(/\{nome\}/g, primeiro || "").replace(/\{pecas\}/g, txtPecas).replace(/\{link\}/g, c.link || "").replace(/Oi !/g, "Oi!");
+  if(!c.link) m = m.replace(/\n*[^\n]*:\s*$/, "");
+  return m.trim();
+}
+const carrEnviados = () => { try{ return JSON.parse(localStorage.getItem("seilleCarrMsg") || "{}") || {}; }catch(_){ return {}; } };
+function openMsgCarrinho(){
+  closeModal();
+  modalEl = document.createElement("div"); modalEl.className = "ov";
+  modalEl.innerHTML = `<div class="modal">
+    <div><h2>Mensagem dos carrinhos</h2><p class="sub" style="margin:4px 0 0">Texto que abre no WhatsApp ao chamar a cliente. O app troca <b>{nome}</b> pelo primeiro nome, <b>{pecas}</b> pelas peças do carrinho (ex.: "a peça Saia Isis" ou "as peças Saia Isis e Top Francine") e <b>{link}</b> pelo link do carrinho salvo.</p></div>
+    <textarea id="msgc" rows="8" style="width:100%;border:1px solid var(--line);background:var(--surface);border-radius:14px;padding:12px;font:inherit">${esc(S.config.msgCarrinho || MSG_CARR_PADRAO)}</textarea>
+    <div class="mact"><button type="button" class="btn" id="msgpad">Voltar ao padrão</button><button type="button" class="btn" id="fcancel">Cancelar</button><button type="button" class="btn pri" id="fok">Salvar</button></div>
+  </div>`;
+  document.body.appendChild(modalEl);
+  $("#fcancel", modalEl).onclick = closeModal;
+  $("#msgpad", modalEl).onclick = () => { $("#msgc", modalEl).value = MSG_CARR_PADRAO; };
+  $("#fok", modalEl).onclick = async () => { const v = $("#msgc", modalEl).value.trim(); try{ await S.db.doc("config/geral").set({...S.config, msgCarrinho: v === MSG_CARR_PADRAO ? "" : v}); S.config.msgCarrinho = v === MSG_CARR_PADRAO ? "" : v; closeModal(); render(); toast("Mensagem salva"); }catch(e){ toast("Não foi possível salvar"); } };
+}
 // comprou depois? procura um pedido da mesma cliente (pelo nome) feito depois do carrinho
 function compraDepois(c){
   const k = semAc(c.nome); if(!k) return null; const d = String(c.criadoEm||"").slice(0,10);
@@ -1631,13 +1663,14 @@ function vCarrinhos(){
   const soma = l => l.reduce((a,c) => a + c.total, 0);
   const quando = iso => { if(!iso) return ""; const d = new Date(iso); return isNaN(d) ? "" : d.toLocaleDateString("pt-BR",{day:"2-digit",month:"2-digit"}) + " " + d.toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"}); };
   const card = c => { const tel = telZap(c.telefone), primeiro = (c.nome||"").trim().split(/\s+/)[0] || "";
-    const msg = `Oi${primeiro ? " " + primeiro : ""}! Tudo bem? Aqui é da Seille 🤍 Vi que você separou ${c.produtos.length === 1 ? "uma peça" : "algumas peças"} no nosso site e não finalizou a compra. Posso te ajudar com alguma dúvida?${c.link ? "\n\nSeu carrinho continua salvo aqui: " + c.link : ""}`;
+    const msg = msgCarrinho(c, primeiro), env = carrEnviados()[c.id];
     return `<div class="panel carr">
       <div class="carrtop"><div><b>${esc(c.nome || "Sem nome")}</b><div class="sub">${quando(c.criadoEm)}${c.cidade || c.estado ? " · " + esc([c.cidade, c.estado].filter(Boolean).join(" – ")) : ""}</div></div><div style="text-align:right"><b class="num">${brl(c.total)}</b>${c.comprou ? `<div><span class="pill good">Comprou depois · #${esc(c.comprou.f.pedido || "")}</span></div>` : ""}</div></div>
       <div class="carrprods">${c.produtos.map(p => `<div class="itemfoto">${/^https?:\/\//.test(p.imagem||"") ? fotoTag(p.imagem.replace(/^http:/, "https:"), "foto") : `<span class="foto vazia"></span>`}<div>${esc(p.nome)}<div class="sub">${p.qtd}× ${brl(p.preco)}</div></div></div>`).join("")}</div>
       ${c.cupom ? `<div class="sub">Cupom: <b>${esc(c.cupom)}</b></div>` : ""}
       <div class="zaprow" style="margin-top:4px">
-        ${tel ? `<a class="btn zapb" href="https://wa.me/${tel}?text=${encodeURIComponent(msg)}" target="_blank" rel="noopener">${ZAP_ICO}Chamar no WhatsApp</a>` : `<span class="sub">Sem telefone</span>`}
+        ${tel ? `<a class="btn zapb${env ? "" : " pri"}" data-carrzap="${esc(c.id)}" href="https://wa.me/${tel}?text=${encodeURIComponent(msg)}" target="_blank" rel="noopener">${ZAP_ICO}${env ? "Chamar de novo" : "Chamar no WhatsApp"}</a>` : `<span class="sub">Sem telefone</span>`}
+        ${env ? `<span class="pill good">Mensagem enviada ${new Date(env).toLocaleDateString("pt-BR",{day:"2-digit",month:"2-digit"})} ${new Date(env).toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"})}</span>` : ""}
         ${c.email ? `<a class="btn" href="mailto:${esc(c.email)}?subject=${encodeURIComponent("Seu carrinho na Seille")}&body=${encodeURIComponent(msg)}">E-mail</a>` : ""}
         ${c.link ? `<button class="btn" data-carrlink="${esc(c.link)}">Copiar link do carrinho</button>` : ""}
       </div></div>`; };
@@ -1647,7 +1680,7 @@ function vCarrinhos(){
       <div class="kpi"><span class="l">Ainda não compraram</span><span class="v num">${abertos.length}</span><span class="s">${brl(soma(abertos))} para recuperar</span></div>
       <div class="kpi"><span class="l">Compraram depois</span><span class="v num">${recup.length}</span><span class="s">${todos.length ? pct(recup.length/todos.length, 0) : "—"} dos carrinhos</span></div>
     </div>
-    <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap"><div class="seg" role="group">${seg2}</div><button class="btn" data-carrrec${CARR.carregando ? " disabled" : ""}>${CARR.carregando ? "Atualizando…" : "Atualizar"}</button></div>
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap"><div class="seg" role="group">${seg2}</div><div style="display:flex;gap:8px;flex-wrap:wrap">${LIMITADO() ? "" : `<button class="btn" data-carrmsg>Editar mensagem</button>`}<button class="btn" data-carrrec${CARR.carregando ? " disabled" : ""}>${CARR.carregando ? "Atualizando…" : "Atualizar"}</button></div></div>
     <p class="sub" style="margin:0">Carrinhos de <b>${esc(rotuloRecorte())}</b> (siga o mês ou período escolhido em cima). A Nuvemshop guarda os carrinhos dos últimos dias${CARR.lista.length ? `; o mais antigo disponível é de ${dBR(CARR.lista.map(diaCarr).filter(Boolean).sort()[0])}` : ""}. "Compraram depois" = a mesma cliente fez um pedido depois do carrinho. Atualizado às ${new Date(CARR.em).toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"})}.</p>
     ${lista.length ? lista.map(card).join("") : `<div class="empty"><b>Nenhum carrinho aqui</b>${!todos.length ? `Nenhum carrinho abandonado em ${esc(rotuloRecorte())}.` : CARRQ === "abertos" ? "Todo mundo que deixou o carrinho acabou comprando 🎉" : ""}</div>`}`;
 }
@@ -3390,6 +3423,9 @@ document.addEventListener("click", e => {
   if(e.target.closest("[data-catrec]")){ carregaCatalogo(true); return; }
   if(e.target.closest("[data-catesc]")){ openEscolherColecoes(); return; }
   const clj = e.target.closest("[data-colloja]"); if(clj){ openColecaoLoja(clj.dataset.colloja); return; }
+  const cir = e.target.closest("[data-carrir]"); if(cir){ e.preventDefault(); const t = today(); if(cir.tagName === "BUTTON"){ ANO = false; PER = {de: t, ate: t}; } PEDF = "carr"; CARRQ = "abertos"; PEDQ = ""; $("#sheet").hidden = true; if(location.hash === "#pedidos") render(); else location.hash = "#pedidos"; return; }
+  if(e.target.closest("[data-carrmsg]")){ openMsgCarrinho(); return; }
+  const cz = e.target.closest("[data-carrzap]"); if(cz){ const m = carrEnviados(); m[cz.dataset.carrzap] = new Date().toISOString(); try{ localStorage.setItem("seilleCarrMsg", JSON.stringify(m)); }catch(_){} setTimeout(render, 500); }
   if(e.target.closest("[data-carrrec]")){ carregaCarrinhos(); return; }
   const cq = e.target.closest("[data-carrq]"); if(cq){ CARRQ = cq.dataset.carrq; render(); return; }
   const cl = e.target.closest("[data-carrlink]"); if(cl){ navigator.clipboard?.writeText(cl.dataset.carrlink).then(() => toast("Link copiado"), () => toast(cl.dataset.carrlink)); return; }
