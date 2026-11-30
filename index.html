@@ -1361,7 +1361,7 @@ async function enviarSecao(id){
   const t = textoSecao(id); if(!t) return;
   try{
     if(navigator.share) await navigator.share({text: t});
-    else window.open("https://wa.me/?text=" + encodeURIComponent(t), "_blank", "noopener");
+    else window.open("https://api.whatsapp.com/send?text=" + encodeURIComponent(t), "_blank", "noopener");
   }catch(e){ if(e?.name !== "AbortError"){ try{ await navigator.clipboard.writeText(t); toast("Copiado. Cole no WhatsApp."); }catch(_){ toast("Não foi possível compartilhar"); } } }
 }
 // Blocos do Painel que abrem e fecham (como o Demonstrativo). Começam abertos; a escolha fica guardada neste aparelho.
@@ -1607,7 +1607,7 @@ async function enviarZap(){
     texto = resumoCurto(r.gs);
     if(navigator.canShare?.({files: [r.arquivo]})) await navigator.share({files: [r.arquivo], text: texto});
     else if(navigator.share) await navigator.share({text: textoPendentes(r.gs)});
-    else window.open("https://wa.me/?text=" + encodeURIComponent(textoPendentes(r.gs)), "_blank", "noopener");
+    else window.open("https://api.whatsapp.com/send?text=" + encodeURIComponent(textoPendentes(r.gs)), "_blank", "noopener");
   }catch(e){ if(e?.name !== "AbortError"){ console.error(e); try{ await navigator.clipboard.writeText(texto || textoPendentes(pedidosPendentes())); toast("Lista copiada. Cole no WhatsApp."); }catch(_){ toast("Não foi possível compartilhar"); } } }
   zapGerando = false; render();
 }
@@ -1670,9 +1670,10 @@ function vCarrinhos(){
       <div class="carrprods">${c.produtos.map(p => `<div class="itemfoto">${/^https?:\/\//.test(p.imagem||"") ? fotoTag(p.imagem.replace(/^http:/, "https:"), "foto") : `<span class="foto vazia"></span>`}<div>${esc(p.nome)}${p.esgotado ? ` <span class="pill bad">Esgotado</span>` : p.estoque > 0 && p.estoque <= 2 ? ` <span class="pill warn">Últimas ${p.estoque}</span>` : ""}${p.foraDoSite ? ` <span class="pill">fora do site</span>` : ""}<div class="sub">${p.qtd}× ${brl(p.preco)}</div></div></div>`).join("")}</div>
       ${c.cupom ? `<div class="sub">Cupom: <b>${esc(c.cupom)}</b></div>` : ""}
       <div class="zaprow" style="margin-top:4px">
-        ${tel ? `<a class="btn zapb${env ? "" : " pri"}" data-carrzap="${esc(c.id)}" href="https://wa.me/${tel}?text=${encodeURIComponent(msg)}" target="_blank" rel="noopener">${ZAP_ICO}${env ? "Chamar de novo" : "Chamar no WhatsApp"}</a>` : `<span class="sub">Sem telefone</span>`}
+        ${tel ? `<a class="btn zapb${env ? "" : " pri"}" data-carrzap="${esc(c.id)}" href="https://api.whatsapp.com/send?phone=${tel}&text=${encodeURIComponent(msg)}" target="_blank" rel="noopener">${ZAP_ICO}${env ? "Chamar de novo" : "Chamar no WhatsApp"}</a>` : `<span class="sub">Sem telefone</span>`}
         ${env ? `<span class="pill good">Mensagem enviada ${new Date(env).toLocaleDateString("pt-BR",{day:"2-digit",month:"2-digit"})} ${new Date(env).toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"})}</span>` : ""}
         ${c.email ? `<a class="btn" href="mailto:${esc(c.email)}?subject=${encodeURIComponent("Seu carrinho na Seille")}&body=${encodeURIComponent(msg)}">E-mail</a>` : ""}
+        <button class="btn" data-carrcopia="${esc(c.id)}">Copiar mensagem</button>
         ${c.link ? `<button class="btn" data-carrlink="${esc(c.link)}">Copiar link do carrinho</button>` : ""}
       </div></div>`; };
   const seg2 = [["abertos","Sem compra", abertos.length],["recup","Compraram", recup.length],["todos","Todos", todos.length], ...(esg.length ? [["esg","Com esgotado", esg.length]] : [])].map(([k,l,n]) => `<button class="${CARRQ===k?"on":""}" data-carrq="${k}">${l} <small>${n}</small></button>`).join("");
@@ -3426,6 +3427,7 @@ document.addEventListener("click", e => {
   if(e.target.closest("[data-catesc]")){ openEscolherColecoes(); return; }
   const clj = e.target.closest("[data-colloja]"); if(clj){ openColecaoLoja(clj.dataset.colloja); return; }
   const cir = e.target.closest("[data-carrir]"); if(cir){ e.preventDefault(); const t = today(); if(cir.tagName === "BUTTON"){ ANO = false; PER = {de: t, ate: t}; } PEDF = "carr"; CARRQ = "abertos"; PEDQ = ""; $("#sheet").hidden = true; if(location.hash === "#pedidos") render(); else location.hash = "#pedidos"; return; }
+  const ccp = e.target.closest("[data-carrcopia]"); if(ccp){ const c = (CARR.lista || []).find(x => x.id === ccp.dataset.carrcopia); if(c){ const t = msgCarrinho(c, (c.nome||"").trim().split(/\s+/)[0] || ""); navigator.clipboard?.writeText(t).then(() => toast("Mensagem copiada. Cole no WhatsApp."), () => toast("Não foi possível copiar")); } return; }
   if(e.target.closest("[data-carrmsg]")){ openMsgCarrinho(); return; }
   const cz = e.target.closest("[data-carrzap]"); if(cz){ const m = carrEnviados(); m[cz.dataset.carrzap] = new Date().toISOString(); try{ localStorage.setItem("seilleCarrMsg", JSON.stringify(m)); }catch(_){} setTimeout(render, 500); }
   if(e.target.closest("[data-carrrec]")){ carregaCarrinhos(); return; }
