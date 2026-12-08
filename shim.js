@@ -141,6 +141,20 @@
   }
 
   // ---------- tela de login ----------
+  const urlApp = () => location.origin + location.pathname;
+  // Traduz o erro do Supabase para o que a pessoa precisa fazer
+  function motivo(error) {
+    const m = String(error?.message || error || ""), st = error?.status;
+    if (/invalid login credentials/i.test(m)) return "E-mail ou senha incorretos. Confira os dois ou use “Esqueci minha senha”.";
+    if (/email not confirmed/i.test(m)) return "Este e-mail ainda não foi confirmado. Abra o e-mail de confirmação do Supabase ou peça para marcar o usuário como confirmado.";
+    if (/rate limit|too many/i.test(m) || st === 429) return "Muitas tentativas seguidas. Espere alguns minutos e tente de novo.";
+    if (/password.*(at least|should)/i.test(m)) return "A senha precisa ter pelo menos 6 caracteres.";
+    if (/fetch|network|load failed|timeout/i.test(m) || !st || st >= 500)
+      return "Não foi possível falar com o servidor do app. Verifique a internet. Se a internet estiver normal, o banco de dados no Supabase pode estar pausado: entre em supabase.com, abra o projeto e clique em “Restore project”.";
+    return "Não foi possível entrar (" + m + ").";
+  }
+  const lerr = txt => { const er = document.getElementById("lerr"); if (er) { er.hidden = !txt; er.textContent = txt || ""; } };
+  const lok = txt => { const ok = document.getElementById("lok"); if (ok) { ok.hidden = !txt; ok.textContent = txt || ""; } };
   function telaLogin(msg) {
     const el = document.getElementById("login");
     el.hidden = false;
@@ -150,30 +164,80 @@
       <div class="f"><label for="le">E-mail</label><input id="le" type="email" autocomplete="username" required></div>
       <div class="f"><label for="ls">Senha</label><input id="ls" type="password" autocomplete="current-password" required></div>
       <div class="err" id="lerr" ${msg ? "" : "hidden"}>${msg || ""}</div>
-      <button class="btn pri" type="submit">Entrar</button>`
+      <div class="sub" id="lok" hidden></div>
+      <button class="btn pri" type="submit">Entrar</button>
+      <button class="btn" type="button" id="lesq">Esqueci minha senha</button>`
       : `<div class="banner warn">O app ainda não foi conectado ao banco de dados. Preencha o arquivo config.js com o endereço e a chave pública do Supabase (veja o LEIAME).</div>`}
     </form>`;
     const f = document.getElementById("lf");
+    if (!configurado) return;
     f.addEventListener("submit", async e => {
       e.preventDefault();
-      const btn = f.querySelector("button"); btn.disabled = true; btn.textContent = "Entrando…";
-      const { error } = await sb.auth.signInWithPassword({ email: f.le.value.trim(), password: f.ls.value });
-      if (error) { const er = document.getElementById("lerr"); er.hidden = false; er.textContent = "E-mail ou senha incorretos."; btn.disabled = false; btn.textContent = "Entrar"; return; }
+      const btn = f.querySelector("button[type=submit]"); btn.disabled = true; btn.textContent = "Entrando…"; lerr(""); lok("");
+      let error;
+      try { ({ error } = await sb.auth.signInWithPassword({ email: f.le.value.trim(), password: f.ls.value })); } catch (x) { error = x; }
+      if (error) { lerr(motivo(error)); btn.disabled = false; btn.textContent = "Entrar"; return; }
       location.reload();
+    });
+    document.getElementById("lesq").addEventListener("click", async () => {
+      const email = f.le.value.trim(); lerr(""); lok("");
+      if (!email) { lerr("Digite seu e-mail acima e toque de novo em “Esqueci minha senha”."); f.le.focus(); return; }
+      const b = document.getElementById("lesq"); b.disabled = true; b.textContent = "Enviando…";
+      let error;
+      try { ({ error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: urlApp() })); } catch (x) { error = x; }
+      b.disabled = false; b.textContent = "Esqueci minha senha";
+      if (error) { lerr(motivo(error)); return; }
+      lok("Se este e-mail estiver cadastrado, chega em alguns minutos um link para criar uma senha nova. Confira também a caixa de spam. Abra o link neste mesmo aparelho.");
+    });
+  }
+  // Tela para criar a senha nova, depois de abrir o link do e-mail
+  function telaNovaSenha() {
+    const el = document.getElementById("login");
+    el.hidden = false;
+    el.innerHTML = `<form class="modal" id="nf" style="max-width:380px">
+      <img src="icons/icon-192.png?v=2" alt="Seille" class="llogo">
+      <p class="sub" style="margin:0">Crie a sua senha nova.</p>
+      <div class="f"><label for="ns1">Senha nova</label><input id="ns1" type="password" autocomplete="new-password" minlength="6" required></div>
+      <div class="f"><label for="ns2">Repita a senha nova</label><input id="ns2" type="password" autocomplete="new-password" minlength="6" required></div>
+      <div class="err" id="lerr" hidden></div>
+      <button class="btn pri" type="submit">Salvar senha e entrar</button>
+    </form>`;
+    const f = document.getElementById("nf");
+    f.addEventListener("submit", async e => {
+      e.preventDefault(); lerr("");
+      if (f.ns1.value.length < 6) { lerr("A senha precisa ter pelo menos 6 caracteres."); return; }
+      if (f.ns1.value !== f.ns2.value) { lerr("As duas senhas estão diferentes."); return; }
+      const btn = f.querySelector("button"); btn.disabled = true; btn.textContent = "Salvando…";
+      let error;
+      try { ({ error } = await sb.auth.updateUser({ password: f.ns1.value })); } catch (x) { error = x; }
+      if (error) { lerr(motivo(error)); btn.disabled = false; btn.textContent = "Salvar senha e entrar"; return; }
+      location.replace(urlApp());
     });
   }
 
   (async () => {
     if (document.readyState === "loading") await new Promise(r => document.addEventListener("DOMContentLoaded", r));
     if (!sb) { telaLogin(); return; }
-    const { data: { session } } = await sb.auth.getSession();
+    // Link de "Esqueci minha senha": o Supabase volta com type=recovery no endereço
+    const voltaDeRecuperacao = /type=recovery/.test(location.hash + location.search);
+    const erroNoLink = /error_description=([^&]+)/.exec(location.hash + location.search);
+    if (erroNoLink) { history.replaceState(null, "", urlApp()); telaLogin("O link para criar senha nova expirou ou já foi usado. Peça outro em “Esqueci minha senha”."); return; }
+    let session = null;
+    try { ({ data: { session } } = await sb.auth.getSession()); }
+    catch (e) { telaLogin(motivo(e)); return; }
+    if (voltaDeRecuperacao && session) { telaNovaSenha(); return; }
     if (!session) { telaLogin(); return; }
     window.seilleAuth.email = session.user.email;
     // perfil de acesso: "completo" (padrão) ou "pedidos" (só Painel e Pedidos)
     try { const { data: m } = await sb.from("membros").select("*").ilike("email", session.user.email).maybeSingle(); window.seilleAuth.perfil = m?.perfil || "completo"; }
     catch (_) { window.seilleAuth.perfil = "completo"; }
     try { await carregar(); }
-    catch (e) { console.error(e); telaLogin("Sua conta não tem acesso aos dados da Seille. Peça para incluir seu e-mail na lista de membros."); await sb.auth.signOut(); }
+    catch (e) {
+      console.error(e);
+      const semConexao = /fetch|network|load failed|timeout/i.test(String(e?.message || e)) || !e?.code;
+      if (semConexao) { telaLogin(motivo(e)); return; }
+      telaLogin("Sua conta não tem acesso aos dados da Seille. Peça para incluir seu e-mail na lista de membros."); await sb.auth.signOut();
+    }
   })();
 
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
