@@ -396,6 +396,7 @@ button.prev{border:1px solid var(--line);padding:0;cursor:zoom-in;position:relat
 <div class="sheet" id="sheet" hidden><div class="in"><div class="grab"></div>
   <a href="#pecas">Peças e ficha técnica</a>
   <a href="#ajustes">Ajustes</a>
+  <a href="#plano">Plano de produção</a>
   <a href="#pedidos" data-carrir>Carrinhos abandonados</a>
   <a href="#" data-sair hidden>Sair da conta</a>
 </div></div>
@@ -846,10 +847,10 @@ function openForm(col, doc, preset){
 document.addEventListener("keydown", e => { if(e.key === "Escape"){ closeModal(); const sh = document.getElementById("sheet"); if(sh) sh.hidden = true; } });
 
 // ---------- views ----------
-const VIEWS = ["contador","contas","painel","leitor","pedidos","pecas","custos","funcionarias","colecoes","trafego","impostos","ajustes"];
+const VIEWS = ["contador","contas","painel","leitor","pedidos","plano","pecas","custos","funcionarias","colecoes","trafego","impostos","ajustes"];
 // perfil "pedidos": quem só vê o Painel e os Pedidos
 const LIMITADO = () => window.seilleAuth?.perfil === "pedidos";
-const curView = () => { const h = location.hash.slice(1); if(LIMITADO() && !["painel","pedidos"].includes(h)) return "painel"; return VIEWS.includes(h) ? h : "painel"; };
+const curView = () => { const h = location.hash.slice(1); if(LIMITADO() && !["painel","pedidos","plano"].includes(h)) return "painel"; return VIEWS.includes(h) ? h : "painel"; };
 const docLinks = arr => (arr||[]).map(a=>`<a class="doclink" href="#" data-blob="${esc(a.id)}">${esc(a.nome||"comprovante")}</a>`).join("");
 const exBadge = d => d.exemplo ? `<span class="tag">exemplo</span>` : "";
 const statusPill = s => `<span class="pill ${STATUS_CLS[s]||""}">${esc(s||"Recebido")}</span>`;
@@ -1727,7 +1728,7 @@ function vPedidos(){
   </div>
   <div class="seclbl">${PED_ROTULO[PEDF] && !PEDQ.trim() ? `Pedidos ${PED_ROTULO[PEDF].toLowerCase()}` : buscaGeral ? `Busca em todos os meses: “${esc(PEDQ.trim())}”` : `Pedidos de ${rotuloRecorte()}`}<span>${gs.length} ${gs.length===1?"pedido":"pedidos"}</span></div>
   ${(PEDF === "emb" || PEDF === "env") ? (() => { const st = PED_GRUPO[PEDF]; const base = agrupaPedidos(S.vendas.filter(v => st.includes(v.status || "Recebido"))); const g2 = porEnvio(base); return g2.length > 1 || PEDENV ? `<div class="chips envios">${[["", "Todos os envios", base.length], ...g2.map(([k,l]) => [k, k, l.length])].map(([k,l,n]) => `<button class="chip${PEDENV===k?" on":""}" data-pedenv="${esc(k)}">${esc(l)}<span>${n}</span></button>`).join("")}</div>` : ""; })() : ""}
-  ${(PEDF === "emb" || PEDF === "env") && gs.length ? `<div class="zapbar"><button class="btn pri" data-zap ${zapGerando ? "disabled" : ""}>${zapGerando === "zap" ? `<span class="spin"></span>Preparando…` : `Enviar no WhatsApp`}</button><button class="btn" data-verpdf ${zapGerando ? "disabled" : ""}>${zapGerando === "ver" ? `<span class="spin"></span>Gerando…` : `Ver lista em PDF`}</button></div>` : ""}
+  ${(PEDF === "emb" || PEDF === "env") && gs.length ? `<div class="zapbar"><a class="btn" href="#plano">Plano de produção</a><button class="btn pri" data-zap ${zapGerando ? "disabled" : ""}>${zapGerando === "zap" ? `<span class="spin"></span>Preparando…` : `Enviar no WhatsApp`}</button><button class="btn" data-verpdf ${zapGerando ? "disabled" : ""}>${zapGerando === "ver" ? `<span class="spin"></span>Gerando…` : `Ver lista em PDF`}</button></div>` : ""}
   ${PEDF === "todos" && !PEDQ.trim() && nAba.emb ? `<div class="panel" style="display:flex;flex-direction:column;gap:10px"><b>Lista dos ${nAba.emb} pedidos por embalar</b><div class="zapbar" style="margin:0"><button class="btn pri" data-zap ${zapGerando ? "disabled" : ""}>${zapGerando === "zap" ? `<span class="spin"></span>Preparando…` : `Enviar no WhatsApp`}</button><button class="btn" data-verpdf ${zapGerando ? "disabled" : ""}>${zapGerando === "ver" ? `<span class="spin"></span>Gerando…` : `Ver lista em PDF`}</button></div></div>` : ""}
   ${(PEDF === "emb" || PEDF === "env") && gs.length ? dobra("grade", "Peças por tamanho", `${gradeTamanhos(gs).total} peças`, tabelaGrade(gs)) : ""}
   ${gs.length ? `<button class="btn listatoggle" data-pedmin>${pedMin ? `Mostrar a lista de pedidos ▾` : `Minimizar a lista ▴`}</button>` : ""}
@@ -3335,7 +3336,100 @@ function vColecoes(){
   ${cols.length ? `<div class="cgrid">${cards}</div>${det}` : `<div class="panel empty"><b>Nenhuma coleção cadastrada</b>Crie a primeira coleção para planejar o orçamento do lançamento e lançar os custos do ensaio.</div>`}
   <p class="sub">Para não contar duas vezes, lance fotos, modelos e demais custos de ensaio só aqui, e não em Custos do mês.</p>`;
 }
-const RENDER = {painel:vPainel, leitor:vLeitor, pedidos:vPedidos, pecas:vPecas, custos:vCustos, funcionarias:vFuncionarias, colecoes:vColecoes, trafego:vTrafego, impostos:vImpostos, contas:vContas, contador:vContador, ajustes:vAjustes};
+
+// ---------- Plano de produção: distribui os pedidos por embalar em lotes diários ----------
+// Ordem: SEDEX primeiro (só em dias úteis, quando marcado), depois por data da compra. O pedido inteiro fica no mesmo dia.
+const PLANO_PAD = () => { const t = today(), y = t.slice(0,4); const fimNatal = y + "-12-21"; return {ini: t, fim: t < fimNatal && t >= y + "-11-15" ? fimNatal : addDays(t, 14), cap: "", fds: true, sedexUteis: true}; };
+let PLANO = PLANO_PAD(); try{ const g = JSON.parse(localStorage.getItem("seillePlano") || "null"); if(g && g.fim >= today()) PLANO = {...PLANO, ...g, ini: g.ini < today() ? today() : g.ini}; }catch(_){}
+const salvaPlano = () => { try{ localStorage.setItem("seillePlano", JSON.stringify(PLANO)); }catch(_){} };
+const DSEM = ["dom","seg","ter","qua","qui","sex","sáb"];
+const diaSem = d => new Date(d + "T12:00:00").getDay();
+const fimDeSemana = d => { const w = diaSem(d); return w === 0 || w === 6; };
+const ehSedex = g => /sedex/.test(semAc(g.f.envio || ""));
+const proxUtil = d => { let x = d; while(fimDeSemana(x)) x = addDays(x, 1); return x; };
+function montaPlano(){
+  const gs = agrupaPedidos(S.vendas.filter(v => PED_GRUPO.emb.includes(v.status || "Recebido"))).filter(g => !g.cancelado && g.qtd > 0);
+  const ord = (a,b) => (a.f.data||"").localeCompare(b.f.data||"") || String(a.f.pedido||"").localeCompare(String(b.f.pedido||""), undefined, {numeric:true});
+  const filaS = gs.filter(ehSedex).sort(ord), filaO = gs.filter(g => !ehSedex(g)).sort(ord);
+  const dias = []; for(let d = PLANO.ini; d <= PLANO.fim && dias.length < 120; d = addDays(d, 1)) if(PLANO.fds || !fimDeSemana(d)) dias.push(d);
+  const pecas = gs.reduce((a,g) => a + g.qtd, 0);
+  const auto = dias.length ? Math.ceil(pecas / dias.length) : pecas;
+  const distribui = cap => {
+    const fS = filaS.slice(), fO = filaO.slice(), lotes = dias.map(d => ({d, gs:[], n:0}));
+    for(const L of lotes){
+      const filas = (PLANO.sedexUteis && fimDeSemana(L.d)) ? [fO] : [fS, fO];
+      for(const f of filas){
+        while(f.length && (L.n === 0 || L.n + f[0].qtd <= cap)){ const g = f.shift(); L.gs.push(g); L.n += g.qtd; }
+        if(L.n >= cap) break;
+      }
+    }
+    return {cap, lotes, sobra: [...fS, ...fO]};
+  };
+  // automático: a menor quantidade por dia em que todos os pedidos cabem (pedidos inteiros nem sempre fecham a conta exata)
+  let r = distribui(Math.max(1, Math.round(num(PLANO.cap)) || auto));
+  if(!num(PLANO.cap)) for(let c = r.cap + 1; r.sobra.length && c <= auto + 15; c++) r = distribui(c);
+  const {cap, lotes, sobra} = r;
+  return {gs, pecas, dias, cap, auto, lotes: lotes.filter(L => L.gs.length), sobra, nSedex: gs.filter(ehSedex).length, pSedex: gs.filter(ehSedex).reduce((a,g)=>a+g.qtd,0)};
+}
+const envioPrev = d => fimDeSemana(d) ? proxUtil(d) : d;
+const linhaPecas = g => g.ls.map(v => `${num(v.qtd) > 1 ? num(v.qtd) + "× " : ""}${esc(nomePeca(v))}`).join("<br>");
+function tabelaPedidosPlano(gs){
+  return `<div class="tw"><table><thead><tr><th>Pedido</th><th>Compra</th><th>Cliente</th><th>Peças</th><th>Envio</th></tr></thead><tbody>${gs.map(g => {
+    const dd = g.f.data ? Math.max(0, Math.round((new Date(today()+"T12:00:00") - new Date(g.f.data+"T12:00:00"))/86400000)) : null;
+    return `<tr><td><b>${g.f.pedido ? "#" + esc(g.f.pedido) : "—"}</b></td><td>${dBR(g.f.data)}${dd !== null ? `<div class="sub">há ${dd} ${dd===1?"dia":"dias"}</div>` : ""}</td><td>${esc(g.f.cliente || "")}${g.f.cidade || g.f.estado ? `<div class="sub">${esc([g.f.cidade, g.f.estado].filter(Boolean).join(" / "))}</div>` : ""}</td><td>${linhaPecas(g)}</td><td>${ehSedex(g) ? `<span class="pill bad">SEDEX</span>` : ""}<div class="sub">${esc(g.f.envio || "Não informado")}</div></td></tr>`; }).join("")}</tbody></table></div>`;
+}
+function vPlano(){
+  const P = montaPlano(), ult = P.lotes.length ? P.lotes[P.lotes.length-1].d : null;
+  const fmtD = d => `${DSEM[diaSem(d)]} ${dBR(d).slice(0,5)}`;
+  const form = `<div class="panel" style="display:flex;flex-direction:column;gap:12px">
+    <div class="fgrid" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr))">
+      <div class="f"><label for="plIni">Começar em</label><input type="date" id="plIni" value="${PLANO.ini}" min="${today()}"></div>
+      <div class="f"><label for="plFim">Terminar a produção até</label><input type="date" id="plFim" value="${PLANO.fim}" min="${PLANO.ini}"></div>
+      <div class="f"><label for="plCap">Peças por dia</label><input type="number" id="plCap" min="1" step="1" inputmode="numeric" placeholder="${P.auto} (automático)" value="${esc(PLANO.cap)}"></div>
+    </div>
+    <label class="att"><input type="checkbox" id="plFds"${PLANO.fds ? " checked" : ""}> Produzir também sábado e domingo</label>
+    <label class="att"><input type="checkbox" id="plSedex"${PLANO.sedexUteis ? " checked" : ""}> SEDEX só em dias úteis (para sair no mesmo dia)</label>
+  </div>`;
+  const kpis = `<div class="kpis" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr))">
+    <div class="kpi"><span class="l">Pedidos por produzir</span><span class="v num">${P.gs.length}</span><span class="s">${intf(P.pecas)} peças</span></div>
+    <div class="kpi"><span class="l">SEDEX</span><span class="v num">${P.nSedex}</span><span class="s">${intf(P.pSedex)} peças · entram primeiro</span></div>
+    <div class="kpi"><span class="l">Peças por dia</span><span class="v num">${P.cap}</span><span class="s">${P.dias.length} dias de produção${num(PLANO.cap) ? "" : " · automático"}</span></div>
+    <div class="kpi"><span class="l">Produção termina</span><span class="v num">${ult ? fmtD(ult) : "—"}</span><span class="s">${P.sobra.length ? `<b style="color:var(--bad)">${P.sobra.length} pedidos não cabem</b>` : ult ? "todos os pedidos cabem no prazo" : ""}</span></div>
+  </div>`;
+  const aviso = P.sobra.length ? `<div class="banner warn">${P.sobra.length} ${P.sobra.length===1?"pedido":"pedidos"} (${intf(P.sobra.reduce((a,g)=>a+g.qtd,0))} peças) não cabem até ${dBR(PLANO.fim)} com ${P.cap} peças por dia. Aumente as peças por dia, estenda a data ou produza no fim de semana. Eles estão no fim da página.</div>` : "";
+  const dias = P.lotes.map((L, i) => {
+    const sx = L.gs.filter(ehSedex).length, env = envioPrev(L.d);
+    const corpo = `<p class="sub" style="margin:0 0 8px">Envio previsto: <b>${env === L.d ? "no mesmo dia" : fmtD(env)}</b>. Corte este lote no dia anterior.</p>
+      <h4 style="margin:4px 0 6px">Ficha de corte · por modelo e tamanho</h4>${tabelaGrade(L.gs)}
+      <h4 style="margin:14px 0 6px">Pedidos do lote</h4>${tabelaPedidosPlano(L.gs)}`;
+    return dobra("plano-" + L.d, `${fmtD(L.d)} · Lote ${i+1}`, `${L.n} peças · ${L.gs.length} ${L.gs.length===1?"pedido":"pedidos"}${sx ? ` · ${sx} SEDEX` : ""}`, corpo);
+  }).join("");
+  const fora = P.sobra.length ? dobra("plano-fora", "Fora do prazo", `${P.sobra.length} pedidos`, `${tabelaGrade(P.sobra)}${tabelaPedidosPlano(P.sobra)}`) : "";
+  return `<div class="head"><div><h2>Plano de produção</h2><p>Os pedidos por embalar divididos em lotes diários: SEDEX primeiro, depois do mais antigo para o mais novo, sempre com o pedido inteiro no mesmo dia. Cada lote traz a ficha de corte agrupada por modelo e tamanho. O plano se refaz sozinho conforme os pedidos são embalados.</p></div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" data-plcsv ${P.gs.length ? "" : "disabled"}>Baixar planilha (.csv)</button><a class="btn" href="#pedidos">Voltar para Pedidos</a></div></div>
+    ${form}${kpis}${aviso}${P.gs.length ? dias + fora : `<div class="panel empty"><b>Nenhum pedido por embalar</b>Quando houver pedidos com status Recebido ou Em produção, o plano aparece aqui.</div>`}`;
+}
+async function csvPlano(){
+  const P = montaPlano();
+  const linhas = [["Dia de produção","Lote","Envio previsto","Prioridade","Pedido","Data da compra","Cliente","Cidade","UF","Forma de envio","Peça","Tamanho","Quantidade"]];
+  const add = (L, i, gs) => gs.forEach(g => g.ls.forEach(v => linhas.push([L ? dBR(L.d) : "Fora do prazo", L ? i+1 : "", L ? dBR(envioPrev(L.d)) : "", ehSedex(g) ? "SEDEX" : "Normal", g.f.pedido || "", dBR(g.f.data), g.f.cliente || "", g.f.cidade || "", g.f.estado || "", g.f.envio || "", String(v.produtoNome||"Peça").replace(/\s*\([^)]*\)\s*$/, ""), tamanhoDe(v), num(v.qtd)])));
+  P.lotes.forEach((L, i) => add(L, i, L.gs)); add(null, 0, P.sobra);
+  const csv = "﻿" + linhas.map(l => l.map(x => `"${String(x ?? "").replace(/"/g,'""')}"`).join(";")).join("\r\n");
+  const dl = await window.claude?.use?.("downloads"); if(!dl){ toast("Download indisponível"); return; }
+  try{ await dl.save({filename: `seille-plano-de-producao-${PLANO.ini}-a-${PLANO.fim}.csv`, data: new TextEncoder().encode(csv)}); }catch(e){ if(e?.code !== "declined") toast("Não foi possível baixar"); }
+}
+document.addEventListener("change", e => {
+  const id = e.target.id; if(!["plIni","plFim","plCap","plFds","plSedex"].includes(id)) return;
+  if(id === "plIni") PLANO.ini = e.target.value < today() ? today() : e.target.value;
+  if(id === "plFim") PLANO.fim = e.target.value;
+  if(PLANO.fim < PLANO.ini) PLANO.fim = PLANO.ini;
+  if(id === "plCap") PLANO.cap = e.target.value;
+  if(id === "plFds") PLANO.fds = e.target.checked;
+  if(id === "plSedex") PLANO.sedexUteis = e.target.checked;
+  salvaPlano(); render();
+});
+document.addEventListener("click", e => { if(e.target.closest("[data-plcsv]")) csvPlano(); });
+const RENDER = {painel:vPainel, leitor:vLeitor, pedidos:vPedidos, plano:vPlano, pecas:vPecas, custos:vCustos, funcionarias:vFuncionarias, colecoes:vColecoes, trafego:vTrafego, impostos:vImpostos, contas:vContas, contador:vContador, ajustes:vAjustes};
 // Cadastros iniciais (uma vez só) de custos fixos combinados com a Seille.
 // Código fixo para nunca duplicar, e marcação no config para não recriar se for apagado depois.
 const CADASTROS_INICIAIS = [
