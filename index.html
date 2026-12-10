@@ -3451,8 +3451,10 @@ document.addEventListener("click", e => {
 });
 // ---------- Plano de produção: distribui os pedidos por embalar em lotes diários ----------
 // Ordem: SEDEX primeiro (só em dias úteis, quando marcado), depois por data da compra. O pedido inteiro fica no mesmo dia.
-const PLANO_PAD = () => { const t = today(), y = t.slice(0,4); const fimNatal = y + "-12-22"; return {ini: t, fim: t < fimNatal && t >= y + "-11-15" ? fimNatal : addDays(t, 14), cap: "", fds: true, sedexUteis: true}; };
-let PLANO = PLANO_PAD(); try{ const g = JSON.parse(localStorage.getItem("seillePlano") || "null"); if(g && g.fim >= today()) PLANO = {...PLANO, ...g, ini: g.ini < today() ? today() : g.ini}; if(PLANO.fim.endsWith("-12-21")) PLANO.fim = PLANO.fim.slice(0,8) + "22"; }catch(_){}
+// O plano começa amanhã: o dia de hoje normalmente já está em andamento
+const amanha = () => addDays(today(), 1);
+const PLANO_PAD = () => { const t = today(), y = t.slice(0,4); const fimNatal = y + "-12-22"; return {v2: true, ini: amanha(), fim: t < fimNatal && t >= y + "-11-15" ? fimNatal : addDays(t, 14), cap: "", fds: true, sedexUteis: true}; };
+let PLANO = PLANO_PAD(); try{ const g = JSON.parse(localStorage.getItem("seillePlano") || "null"); if(g && g.fim >= today()) PLANO = {...PLANO, ...g, ini: g.ini < today() || (!g.v2 && g.ini <= today()) ? amanha() : g.ini, v2: true}; if(PLANO.fim.endsWith("-12-21")) PLANO.fim = PLANO.fim.slice(0,8) + "22"; }catch(_){}
 const salvaPlano = () => { try{ localStorage.setItem("seillePlano", JSON.stringify(PLANO)); }catch(_){} };
 const DSEM = ["dom","seg","ter","qua","qui","sex","sáb"];
 const diaSem = d => new Date(d + "T12:00:00").getDay();
@@ -3534,7 +3536,7 @@ async function csvPlano(){
 }
 document.addEventListener("change", e => {
   const id = e.target.id; if(!["plIni","plFim","plCap","plFds","plSedex"].includes(id)) return;
-  if(id === "plIni") PLANO.ini = e.target.value < today() ? today() : e.target.value;
+  if(id === "plIni") PLANO.ini = e.target.value < today() ? amanha() : e.target.value;
   if(id === "plFim") PLANO.fim = e.target.value;
   if(PLANO.fim < PLANO.ini) PLANO.fim = PLANO.ini;
   if(id === "plCap") PLANO.cap = e.target.value;
