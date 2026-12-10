@@ -3339,8 +3339,8 @@ function vColecoes(){
 
 // ---------- Plano de produção: distribui os pedidos por embalar em lotes diários ----------
 // Ordem: SEDEX primeiro (só em dias úteis, quando marcado), depois por data da compra. O pedido inteiro fica no mesmo dia.
-const PLANO_PAD = () => { const t = today(), y = t.slice(0,4); const fimNatal = y + "-12-21"; return {ini: t, fim: t < fimNatal && t >= y + "-11-15" ? fimNatal : addDays(t, 14), cap: "", fds: true, sedexUteis: true}; };
-let PLANO = PLANO_PAD(); try{ const g = JSON.parse(localStorage.getItem("seillePlano") || "null"); if(g && g.fim >= today()) PLANO = {...PLANO, ...g, ini: g.ini < today() ? today() : g.ini}; }catch(_){}
+const PLANO_PAD = () => { const t = today(), y = t.slice(0,4); const fimNatal = y + "-12-22"; return {ini: t, fim: t < fimNatal && t >= y + "-11-15" ? fimNatal : addDays(t, 14), cap: "", fds: true, sedexUteis: true}; };
+let PLANO = PLANO_PAD(); try{ const g = JSON.parse(localStorage.getItem("seillePlano") || "null"); if(g && g.fim >= today()) PLANO = {...PLANO, ...g, ini: g.ini < today() ? today() : g.ini}; if(PLANO.fim.endsWith("-12-21")) PLANO.fim = PLANO.fim.slice(0,8) + "22"; }catch(_){}
 const salvaPlano = () => { try{ localStorage.setItem("seillePlano", JSON.stringify(PLANO)); }catch(_){} };
 const DSEM = ["dom","seg","ter","qua","qui","sex","sáb"];
 const diaSem = d => new Date(d + "T12:00:00").getDay();
