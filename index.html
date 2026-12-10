@@ -3337,6 +3337,118 @@ function vColecoes(){
   <p class="sub">Para não contar duas vezes, lance fotos, modelos e demais custos de ensaio só aqui, e não em Custos do mês.</p>`;
 }
 
+
+// ---------- PDF do plano de produção (plano inteiro ou um dia) ----------
+let planoGerando = "";
+async function pdfPlano(dia){
+  const P = montaPlano();
+  const lotes = P.lotes.map((L, i) => ({...L, i})).filter(L => !dia || L.d === dia);
+  if(!lotes.length && (dia || !P.sobra.length)) return null;
+  if(!window.jspdf) await loadScript("vendor/jspdf.min.js");
+  const {jsPDF} = window.jspdf, doc = new jsPDF({unit:"mm", format:"a4"});
+  const W = 210, H = 297, M = 14;
+  const fmtD = d => `${DSEM[diaSem(d)]} ${dBR(d).slice(0,5)}`;
+  const titulo = dia ? `Plano de produção · ${fmtD(dia)}` : `Plano de produção · ${dBR(PLANO.ini).slice(0,5)} a ${dBR(PLANO.fim).slice(0,5)}`;
+  const todos = [...lotes.flatMap(L => L.gs), ...(dia ? [] : P.sobra)];
+  const fotos = {}; const urls = [...new Set(todos.flatMap(g => g.ls.map(v => v.imagem)).filter(Boolean))];
+  await Promise.all(urls.map(async u => { fotos[u] = await fotoDataURL(u); }));
+  let y = 0, pag = 0;
+  const rodape = () => { doc.setFont("helvetica","normal"); doc.setFontSize(8); doc.setTextColor(140); doc.text(`Seille · ${titulo} · gerado em ${dBR(today())} · página ${pag}`, W/2, H - 7, {align:"center"}); };
+  const novaPagina = () => { if(pag) { rodape(); doc.addPage(); } pag++; y = M; };
+  const cabe = h => { if(y + h > H - 14) { novaPagina(); return true; } return false; };
+  const foto = (u, x, yy, t) => { const d = fotos[u]; if(d) doc.addImage(d, "JPEG", x, yy, t, t); else { doc.setFillColor(237,237,237); doc.rect(x, yy, t, t, "F"); } };
+  const faixa = (t1, t2) => { cabe(22); doc.setFillColor(0,0,0); doc.roundedRect(M, y, W - 2*M, 18, 3, 3, "F");
+    doc.setFont("helvetica","bold"); doc.setFontSize(16); doc.setTextColor(255); doc.text(t1, M + 6, y + 8.5);
+    doc.setFont("helvetica","normal"); doc.setFontSize(10); doc.text(t2, M + 6, y + 14.5); y += 24; };
+  // ficha de corte: modelo × tamanho, com foto
+  const grade = gs => {
+    const gd = gradeTamanhos(gs), RH = 13; if(!gd.linhas.length) return;
+    cabe(20); doc.setFont("helvetica","bold"); doc.setFontSize(12); doc.setTextColor(0); doc.text("Ficha de corte · por modelo e tamanho", M, y); y += 3;
+    const cw = Math.min(15, (W - 2*M - 12 - 70 - 18) / Math.max(1, gd.cols.length)), xFoto = M + 8, xNome = M + 8 + RH, xTot = W - M, xCol = i => xTot - 18 - (gd.cols.length - 1 - i) * cw;
+    const cab = () => { doc.setFillColor(0,0,0); doc.rect(M, y, W - 2*M, 7, "F"); doc.setFont("helvetica","bold"); doc.setFontSize(8.5); doc.setTextColor(255);
+      doc.text("Nº", M + 2, y + 4.8); doc.text("PEÇA", xNome + 1, y + 4.8); gd.cols.forEach((c,i) => doc.text(c.toUpperCase(), xCol(i), y + 4.8, {align:"right"})); doc.text("TOTAL", xTot - 2, y + 4.8, {align:"right"}); y += 7; };
+    cab();
+    gd.linhas.forEach((l, i) => { if(y + RH > H - 14){ novaPagina(); cab(); }
+      if(i % 2) { doc.setFillColor(245,245,245); doc.rect(M, y, W - 2*M, RH, "F"); }
+      const yt = y + RH/2 + 1.5;
+      doc.setFont("helvetica","normal"); doc.setFontSize(9); doc.setTextColor(120); doc.text(String(i + 1), M + 2, yt);
+      foto(l.img, xFoto, y + 1, RH - 2);
+      doc.setFontSize(10); doc.setTextColor(0); doc.text(doc.splitTextToSize(l.nome, xCol(0) - cw - xNome)[0], xNome + 1, yt);
+      gd.cols.forEach((c,ci) => { const v = l.t[c]; doc.setTextColor(v ? 0 : 170); doc.setFont("helvetica", v ? "bold" : "normal"); doc.setFontSize(v ? 11 : 9); doc.text(v ? String(v) : "–", xCol(ci), yt, {align:"right"}); });
+      doc.setFont("helvetica","bold"); doc.setFontSize(11); doc.setTextColor(0); doc.text(String(l.tot), xTot - 2, yt, {align:"right"}); y += RH; });
+    if(y + 9 > H - 14) novaPagina();
+    doc.setDrawColor(0); doc.line(M, y, W - M, y); doc.setFont("helvetica","bold"); doc.setFontSize(10); doc.setTextColor(0); doc.text("Total", xNome + 1, y + 6);
+    gd.cols.forEach((c,ci) => doc.text(String(gd.porCol[c]), xCol(ci), y + 6, {align:"right"})); doc.text(String(gd.total), xTot - 2, y + 6, {align:"right"}); y += 13;
+  };
+  // pedidos do lote: nº, compra, cliente, peças e envio
+  const pedidos = gs => {
+    const X = {ped: M, comp: M + 20, cli: M + 42, pec: M + 92, env: M + 150}, cab = () => {
+      doc.setFillColor(0,0,0); doc.rect(M, y, W - 2*M, 7, "F"); doc.setFont("helvetica","bold"); doc.setFontSize(8.5); doc.setTextColor(255);
+      [["PEDIDO","ped"],["COMPRA","comp"],["CLIENTE","cli"],["PEÇAS","pec"],["ENVIO","env"]].forEach(([t,k]) => doc.text(t, X[k] + 1.5, y + 4.8)); y += 11.5; };
+    cabe(20); doc.setFont("helvetica","bold"); doc.setFontSize(12); doc.setTextColor(0); doc.text("Pedidos", M, y); y += 3; cab();
+    gs.forEach((g, i) => {
+      const f = g.f, pec = g.ls.flatMap(v => doc.splitTextToSize(`${num(v.qtd)}× ${nomePeca(v)}`, X.env - X.pec - 3));
+      doc.setFontSize(8.5); const env = doc.splitTextToSize(String(f.envio || "Não informado").replace(/^Melhor Envio\s*-\s*/i, ""), W - M - X.env - 2);
+      const cli = doc.splitTextToSize(String(f.cliente || ""), X.pec - X.cli - 3).slice(0,2), loc = [f.cidade, f.estado].filter(Boolean).join(" / ");
+      const linhas = Math.max(pec.length, cli.length + (loc ? 1 : 0), env.length + (ehSedex(g) ? 1 : 0), 2), alt = linhas * 4.2 + 3;
+      if(cabe(alt)) cab();
+      if(i % 2) { doc.setFillColor(245,245,245); doc.rect(M, y - 3.5, W - 2*M, alt, "F"); }
+      doc.setFont("helvetica","bold"); doc.setFontSize(10); doc.setTextColor(0); doc.text(f.pedido ? "#" + f.pedido : "—", X.ped + 1.5, y);
+      doc.setFont("helvetica","normal"); doc.setFontSize(9); doc.text(dBR(f.data), X.comp + 1.5, y);
+      doc.text(cli, X.cli + 1.5, y); if(loc){ doc.setTextColor(110); doc.setFontSize(8); doc.text(loc, X.cli + 1.5, y + cli.length * 4.2); doc.setTextColor(0); doc.setFontSize(9); }
+      doc.text(pec, X.pec + 1.5, y, {lineHeightFactor: 1.4});
+      let ye = y; if(ehSedex(g)){ doc.setFont("helvetica","bold"); doc.setTextColor(200,30,30); doc.text("SEDEX", X.env + 1.5, ye); ye += 4.2; }
+      doc.setFont("helvetica","normal"); doc.setFontSize(8.5); doc.setTextColor(90); doc.text(env, X.env + 1.5, ye); doc.setTextColor(0);
+      y += alt;
+    });
+    y += 4;
+  };
+  novaPagina();
+  doc.setFont("helvetica","bold"); doc.setFontSize(20); doc.setTextColor(0); doc.text("SEILLE · " + titulo.toUpperCase(), M, y + 7);
+  const nPed = lotes.reduce((a,L) => a + L.gs.length, 0), nPec = lotes.reduce((a,L) => a + L.n, 0);
+  doc.setFont("helvetica","normal"); doc.setFontSize(11); doc.setTextColor(110);
+  doc.text(`${nPed} pedidos · ${nPec} peças${dia ? "" : ` · ${P.cap} peças por dia · ${lotes.length} dias`} · SEDEX primeiro, depois do pedido mais antigo`, M, y + 14); y += 22;
+  if(!dia){
+    // resumo: um dia por linha
+    doc.setFillColor(0,0,0); doc.rect(M, y, W - 2*M, 7, "F"); doc.setFont("helvetica","bold"); doc.setFontSize(9); doc.setTextColor(255);
+    const C = [M + 2, M + 38, M + 70, M + 100, M + 128, W - M - 2];
+    ["DIA","LOTE","PEÇAS","PEDIDOS","SEDEX","ENVIO PREVISTO"].forEach((t,i) => doc.text(t, C[i], y + 4.8, i === 5 ? {align:"right"} : undefined)); y += 7;
+    lotes.forEach((L, k) => { cabe(8); if(k % 2){ doc.setFillColor(245,245,245); doc.rect(M, y, W - 2*M, 7.5, "F"); }
+      const env = envioPrev(L.d); doc.setFont("helvetica","normal"); doc.setFontSize(10); doc.setTextColor(0);
+      [fmtD(L.d), "Lote " + (L.i + 1), String(L.n), String(L.gs.length), String(L.gs.filter(ehSedex).length || "–"), env === L.d ? "no mesmo dia" : fmtD(env)].forEach((t,i) => doc.text(t, C[i], y + 5, i === 5 ? {align:"right"} : undefined)); y += 7.5; });
+    if(P.sobra.length){ y += 3; doc.setFont("helvetica","bold"); doc.setFontSize(10); doc.setTextColor(200,30,30); doc.text(`${P.sobra.length} pedidos não cabem no prazo: veja a última parte.`, M, y + 4); y += 8; }
+  }
+  lotes.forEach(L => {
+    if(!dia) novaPagina();
+    const env = envioPrev(L.d), sx = L.gs.filter(ehSedex).length;
+    faixa(`${fmtD(L.d).toUpperCase()} · LOTE ${L.i + 1}`, `${L.n} peças · ${L.gs.length} pedidos${sx ? ` · ${sx} SEDEX` : ""} · envio ${env === L.d ? "no mesmo dia" : fmtD(env)} · cortar no dia anterior`);
+    grade(L.gs); pedidos(L.gs);
+  });
+  if(!dia && P.sobra.length){ novaPagina(); faixa("FORA DO PRAZO", `${P.sobra.length} pedidos · ${P.sobra.reduce((a,g)=>a+g.qtd,0)} peças que não cabem até ${dBR(PLANO.fim)}`); grade(P.sobra); pedidos(P.sobra); }
+  rodape();
+  const nome = `SEILLE - PLANO DE PRODUCAO - ${dia ? dBR(dia).replace(/\//g, "-") : dBR(PLANO.ini).replace(/\//g, "-") + " a " + dBR(PLANO.fim).replace(/\//g, "-")}.pdf`;
+  return new File([doc.output("blob")], nome, {type: "application/pdf"});
+}
+async function planoPdfAcao(acao, dia){
+  if(planoGerando) return; planoGerando = acao + (dia || ""); render();
+  try{
+    const f = await pdfPlano(dia || null);
+    if(!f){ toast("Não há pedidos no plano"); }
+    else if(acao === "ver"){ const url = URL.createObjectURL(f); const w = window.open(url, "_blank"); if(!w) location.href = url; setTimeout(() => URL.revokeObjectURL(url), 120000); }
+    else {
+      const texto = `*SEILLE · PLANO DE PRODUÇÃO*${dia ? " · " + DSEM[diaSem(dia)] + " " + dBR(dia).slice(0,5) : ""}`;
+      try{
+        if(navigator.canShare?.({files: [f]})) await navigator.share({files: [f], text: texto});
+        else { const dl = await window.claude?.use?.("downloads"); if(dl) await dl.save({filename: f.name, data: new Uint8Array(await f.arrayBuffer())}); else toast("Este aparelho não compartilha arquivos. Use Ver PDF e salve."); }
+      }catch(e){ if(e?.name !== "AbortError" && e?.code !== "declined") throw e; }
+    }
+  }catch(e){ console.error(e); toast("Não foi possível gerar o PDF"); }
+  planoGerando = ""; render();
+}
+document.addEventListener("click", e => {
+  const b = e.target.closest("[data-plpdf]"); if(!b) return;
+  e.preventDefault(); e.stopPropagation(); planoPdfAcao(b.dataset.plpdf, b.dataset.dia || "");
+});
 // ---------- Plano de produção: distribui os pedidos por embalar em lotes diários ----------
 // Ordem: SEDEX primeiro (só em dias úteis, quando marcado), depois por data da compra. O pedido inteiro fica no mesmo dia.
 const PLANO_PAD = () => { const t = today(), y = t.slice(0,4); const fimNatal = y + "-12-22"; return {ini: t, fim: t < fimNatal && t >= y + "-11-15" ? fimNatal : addDays(t, 14), cap: "", fds: true, sedexUteis: true}; };
@@ -3378,6 +3490,7 @@ function tabelaPedidosPlano(gs){
     const dd = g.f.data ? Math.max(0, Math.round((new Date(today()+"T12:00:00") - new Date(g.f.data+"T12:00:00"))/86400000)) : null;
     return `<tr><td><b>${g.f.pedido ? "#" + esc(g.f.pedido) : "—"}</b></td><td>${dBR(g.f.data)}${dd !== null ? `<div class="sub">há ${dd} ${dd===1?"dia":"dias"}</div>` : ""}</td><td>${esc(g.f.cliente || "")}${g.f.cidade || g.f.estado ? `<div class="sub">${esc([g.f.cidade, g.f.estado].filter(Boolean).join(" / "))}</div>` : ""}</td><td>${linhaPecas(g)}</td><td>${ehSedex(g) ? `<span class="pill bad">SEDEX</span>` : ""}<div class="sub">${esc(g.f.envio || "Não informado")}</div></td></tr>`; }).join("")}</tbody></table></div>`;
 }
+const btnPdf = (acao, dia, rot, pri) => { const on = planoGerando === acao + (dia || ""); return `<button type="button" class="btn${pri ? " pri" : ""}" data-plpdf="${acao}"${dia ? ` data-dia="${dia}"` : ""}${planoGerando ? " disabled" : ""}>${on ? `<span class="spin"></span>${acao === "ver" ? "Gerando…" : "Preparando…"}` : rot}</button>`; };
 function vPlano(){
   const P = montaPlano(), ult = P.lotes.length ? P.lotes[P.lotes.length-1].d : null;
   const fmtD = d => `${DSEM[diaSem(d)]} ${dBR(d).slice(0,5)}`;
@@ -3399,14 +3512,15 @@ function vPlano(){
   const aviso = P.sobra.length ? `<div class="banner warn">${P.sobra.length} ${P.sobra.length===1?"pedido":"pedidos"} (${intf(P.sobra.reduce((a,g)=>a+g.qtd,0))} peças) não cabem até ${dBR(PLANO.fim)} com ${P.cap} peças por dia. Aumente as peças por dia, estenda a data ou produza no fim de semana. Eles estão no fim da página.</div>` : "";
   const dias = P.lotes.map((L, i) => {
     const sx = L.gs.filter(ehSedex).length, env = envioPrev(L.d);
-    const corpo = `<p class="sub" style="margin:0 0 8px">Envio previsto: <b>${env === L.d ? "no mesmo dia" : fmtD(env)}</b>. Corte este lote no dia anterior.</p>
+    const corpo = `<div style="display:flex;gap:8px;flex-wrap:wrap;margin:0 0 10px">${btnPdf("enviar", L.d, "Enviar este dia em PDF", true)}${btnPdf("ver", L.d, "Ver PDF do dia")}</div>
+      <p class="sub" style="margin:0 0 8px">Envio previsto: <b>${env === L.d ? "no mesmo dia" : fmtD(env)}</b>. Corte este lote no dia anterior.</p>
       <h4 style="margin:4px 0 6px">Ficha de corte · por modelo e tamanho</h4>${tabelaGrade(L.gs)}
       <h4 style="margin:14px 0 6px">Pedidos do lote</h4>${tabelaPedidosPlano(L.gs)}`;
     return dobra("plano-" + L.d, `${fmtD(L.d)} · Lote ${i+1}`, `${L.n} peças · ${L.gs.length} ${L.gs.length===1?"pedido":"pedidos"}${sx ? ` · ${sx} SEDEX` : ""}`, corpo);
   }).join("");
   const fora = P.sobra.length ? dobra("plano-fora", "Fora do prazo", `${P.sobra.length} pedidos`, `${tabelaGrade(P.sobra)}${tabelaPedidosPlano(P.sobra)}`) : "";
   return `<div class="head"><div><h2>Plano de produção</h2><p>Os pedidos por embalar divididos em lotes diários: SEDEX primeiro, depois do mais antigo para o mais novo, sempre com o pedido inteiro no mesmo dia. Cada lote traz a ficha de corte agrupada por modelo e tamanho. O plano se refaz sozinho conforme os pedidos são embalados.</p></div>
-    <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" data-plcsv ${P.gs.length ? "" : "disabled"}>Baixar planilha (.csv)</button><a class="btn" href="#pedidos">Voltar para Pedidos</a></div></div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">${btnPdf("enviar", "", "Enviar plano em PDF", true)}${btnPdf("ver", "", "Ver PDF")}<button class="btn" data-plcsv ${P.gs.length ? "" : "disabled"}>Planilha (.csv)</button><a class="btn" href="#pedidos">Voltar para Pedidos</a></div></div>
     ${form}${kpis}${aviso}${P.gs.length ? dias + fora : `<div class="panel empty"><b>Nenhum pedido por embalar</b>Quando houver pedidos com status Recebido ou Em produção, o plano aparece aqui.</div>`}`;
 }
 async function csvPlano(){
